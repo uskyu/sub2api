@@ -2,7 +2,7 @@ name: Sync SIWC upstream
 
 on:
   schedule:
-    - cron: '17 22 * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -46,7 +46,32 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Already synchronized."
           else
-            git merge --no-edit "$upstream" || { git merge --abort; exit 1; }
+            if ! git merge --no-edit "$upstream"; then
+              # Resolve only the reviewed overlap between the stream-only gate
+              # and our SIWC/Codex gates. Never auto-resolve unknown conflicts.
+              path=backend/internal/service/openai_gateway_scheduling.go
+              if [ "$(git diff --name-only --diff-filter=U)" != "$path" ] ||
+                 [ "$(git rev-parse ":1:$path")" != aaa129aed4b914b10e3e05793d4810df3ea23bce ] ||
+                 [ "$(git rev-parse ":2:$path")" != af9a08ddf800901119492e4a1c34848b6e11ac2c ] ||
+                 [ "$(git rev-parse ":3:$path")" != d951bd8b7d178111652ce64c1429e355c22429fb ]; then
+                git diff --name-only --diff-filter=U
+                git merge --abort
+                exit 1
+              fi
+              git show ":3:$path" > "$path"
+              python3 - "$path" <<'PY'
+          import sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          text = path.read_text()
+          anchor = '\tif !AccountEligibleForRequest(ctx, account) {\n\t\treturn "stream_only"\n\t}\n'
+          patch = '\tif OpenAIRequireCodex(ctx) && !account.UsesOpenAICodexProtocol() {\n\t\treturn "codex_protocol_required"\n\t}\n\tif siwcCapabilityBlockedForRequest(account, requestedModel, ctx) {\n\t\treturn "siwc_capability_cached"\n\t}\n'
+          assert text.count(anchor) == 1
+          path.write_text(text.replace(anchor, anchor + patch))
+          PY
+              git add "$path"
+              git commit --no-edit
+            fi
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -57,6 +82,8 @@ jobs:
           set -euo pipefail
           git diff --check "${{ steps.merge.outputs.upstream }}" HEAD
           grep -q 'OpenAISIWCUnsupportedCapabilityReason' backend/internal/service/openai_siwc_failover.go
+          grep -q 'OpenAIRequireCodex(ctx)' backend/internal/service/openai_gateway_scheduling.go
+          grep -q 'siwcCapabilityBlockedForRequest' backend/internal/service/openai_gateway_scheduling.go
           grep -q '"computer_call"' backend/internal/service/openai_tool_continuation.go
           grep -q '"computer_call_output"' backend/internal/service/openai_tool_continuation.go
           docker build --tag siwc-validation:local \
@@ -84,6 +111,12 @@ jobs:
         run: |
           set -euo pipefail
           title='SIWC upstream sync requires attention'
+          echo "### SIWC upstream sync failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "The SIWC branch was not intentionally overwritten. Review: $RUN_URL" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(gh repo view "$GITHUB_REPOSITORY" --json hasIssuesEnabled --jq .hasIssuesEnabled || echo false)" != true ]; then
+            echo "::warning::Issues are disabled; failure details are in the job summary."
+            exit 0
+          fi
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number,title --jq '[.[] | select(.title == "SIWC upstream sync requires attention")][0].number // empty')
           body="Automatic merge, patch verification, build, or push failed. The workflow did not intentionally overwrite the SIWC branch. Review: $RUN_URL"
           if [ -n "$number" ]; then
