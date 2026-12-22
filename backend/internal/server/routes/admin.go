@@ -489,6 +489,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/opencode-go-usage/settings", h.Admin.Account.GetOpenCodeGoUsageSettings)
 		accounts.PUT("/opencode-go-usage/settings", h.Admin.Account.UpdateOpenCodeGoUsageSettings)
 		accounts.GET("/:id", h.Admin.Account.GetByID)
+		accounts.GET("/:id/anti-distillation", h.Admin.Account.GetAntiDistillation)
+		accounts.PUT("/:id/anti-distillation", h.Admin.Account.SaveAntiDistillation)
 		if h.Admin.OpenAIOAuthReauth != nil {
 			accounts.POST("/:id/auth-connections/use-legacy", h.Admin.OpenAIOAuthReauth.SelectLegacyAuthConnection)
 			accounts.PUT("/:id/auth-connections/:connection_id/api-key", h.Admin.OpenAIOAuthReauth.RotateConnectionAPIKey)
@@ -643,6 +645,9 @@ func registerSupportTicketRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	{
 		tickets.GET("", h.SupportTicket.AdminList)
 		tickets.GET("/summary", h.SupportTicket.AdminSummary)
+		tickets.POST("/attachments", h.SupportTicket.AdminUploadAttachment)
+		tickets.GET("/attachments/:attachmentId", h.SupportTicket.AdminAttachmentContent)
+		tickets.DELETE("/attachments/:attachmentId", h.SupportTicket.AdminDeleteAttachment)
 		tickets.GET("/:id", h.SupportTicket.AdminGet)
 		tickets.POST("/:id/messages", h.SupportTicket.AdminReply)
 		tickets.POST("/:id/status", h.SupportTicket.AdminSetStatus)

@@ -492,6 +492,9 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	if account == nil {
 		return "account_nil"
 	}
+	if !AccountEligibleForRequest(ctx, account) {
+		return "stream_only"
+	}
 	if OpenAIRequireCodex(ctx) && !account.UsesOpenAICodexProtocol() {
 		return "codex_protocol_required"
 	}
