@@ -88,7 +88,10 @@ jobs:
           grep -q '"computer_call_output"' backend/internal/service/openai_tool_continuation.go
           docker build --tag siwc-validation:local \
             --build-arg "VERSION=$(cat backend/cmd/server/VERSION)-siwc" \
-            --build-arg "COMMIT=$(git rev-parse HEAD)" .
+            --build-arg "COMMIT=$(git rev-parse HEAD)" \
+            --build-arg "GOPROXY=https://proxy.golang.org,direct" \
+            --build-arg "GOSUMDB=sum.golang.org" \
+            --build-arg "NPM_CONFIG_REGISTRY=https://registry.npmjs.org" .
 
       - name: Push validated update
         if: steps.merge.outputs.changed == 'true'
