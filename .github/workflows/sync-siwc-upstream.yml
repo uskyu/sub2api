@@ -1,0 +1,89 @@
+name: Sync SIWC upstream
+
+on:
+  schedule:
+    - cron: '17 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: siwc-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'uskyu/sub2api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout patched branch
+        uses: actions/checkout@v4
+        with:
+          ref: siwc
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge upstream production safely
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags https://github.com/ranxi2001/sub2api.git production
+          old=$(git rev-parse HEAD)
+          upstream=$(git rev-parse FETCH_HEAD)
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Already synchronized."
+          else
+            git merge --no-edit "$upstream" || { git merge --abort; exit 1; }
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify patch and build image
+        if: steps.merge.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check "${{ steps.merge.outputs.upstream }}" HEAD
+          grep -q 'OpenAISIWCUnsupportedCapabilityReason' backend/internal/service/openai_siwc_failover.go
+          grep -q '"computer_call"' backend/internal/service/openai_tool_continuation.go
+          grep -q '"computer_call_output"' backend/internal/service/openai_tool_continuation.go
+          docker build --tag siwc-validation:local \
+            --build-arg "VERSION=$(cat backend/cmd/server/VERSION)-siwc" \
+            --build-arg "COMMIT=$(git rev-parse HEAD)" .
+
+      - name: Push validated update
+        if: steps.merge.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin HEAD:refs/heads/siwc
+
+      - name: Report failed sync without changing SIWC
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title='SIWC upstream sync requires attention'
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number,title --jq '[.[] | select(.title == "SIWC upstream sync requires attention")][0].number // empty')
+          body="Automatic merge, patch verification, build, or push failed. The workflow did not intentionally overwrite the SIWC branch. Review: $RUN_URL"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
