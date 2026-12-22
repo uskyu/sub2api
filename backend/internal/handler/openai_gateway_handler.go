@@ -1120,6 +1120,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	// Generate session hash (header first; fallback to prompt_cache_key)
 	sessionHash := h.gatewayService.GenerateSessionHash(c, sessionHashBody)
+	c.Request = c.Request.WithContext(service.WithOpenAISIWCRoute(c.Request.Context(), body))
 	if h.rejectIfCyberSessionBlocked(c, apiKey, sessionHashBody, reqModel, cyberBlockFormatResponses) {
 		return
 	}
@@ -1711,6 +1712,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			} else {
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
+					if failoverErr.Reason == service.OpenAISIWCUnsupportedCapabilityReason {
+						service.OpenAIMarkRequireCodex(c.Request.Context())
+					}
 					if failoverErr.Reason == service.OpenAIWSSSEQuotaRejectedReason {
 						submitResponsesUsage(result)
 					}

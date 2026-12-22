@@ -2550,6 +2550,12 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if upstreamSchedulingCapabilityBlocked(ctx, account, req.GroupID, req.RequestedModel, endpoint) {
 		return false, "upstream_capability_blocked"
 	}
+	if OpenAIRequireCodex(ctx) && !account.UsesOpenAICodexProtocol() {
+		return false, "codex_protocol_required"
+	}
+	if siwcCapabilityBlockedForRequest(account, req.RequestedModel, ctx) {
+		return false, "siwc_capability_cached"
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return false, "group_membership_changed"
 	}

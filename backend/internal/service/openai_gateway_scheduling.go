@@ -492,6 +492,12 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	if account == nil {
 		return "account_nil"
 	}
+	if OpenAIRequireCodex(ctx) && !account.UsesOpenAICodexProtocol() {
+		return "codex_protocol_required"
+	}
+	if siwcCapabilityBlockedForRequest(account, requestedModel, ctx) {
+		return "siwc_capability_cached"
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return "group_membership_changed"
 	}
