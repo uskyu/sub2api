@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: '17 22 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-siwc-upstream.yml'
 
 permissions:
   contents: write
@@ -47,7 +51,7 @@ jobs:
           fi
 
       - name: Verify patch and build image
-        if: steps.merge.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.merge.outputs.changed == 'true' || github.event_name != 'schedule'
         shell: bash
         run: |
           set -euo pipefail
